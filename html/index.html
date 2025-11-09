@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local AI Gateway - Prototype</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --panel: #151821;
+        --muted: #8b90a3;
+        --fg: #e6e8ef;
+        --accent: #5b9cff;
+        --danger: #f06272;
+        --success: #40c27b;
+        --border: #232836;
+        --disabled: #2a2f40;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Noto Sans SC, Microsoft YaHei, Helvetica Neue, Arial, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 220px 1fr;
+        height: 100vh;
+      }
+      .sidebar {
+        background: var(--panel);
+        border-right: 1px solid var(--border);
+        padding: 16px 12px;
+      }
+      .brand { font-weight: 700; margin: 8px 8px 16px; font-size: 14px; color: var(--muted); }
+      .nav { list-style: none; padding: 0; margin: 0; }
+      .nav button {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        margin: 4px 0;
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid transparent;
+        border-radius: 8px;
+        cursor: pointer;
+        text-align: left;
+        transition: background 0.15s ease, border 0.15s ease;
+      }
+      .nav button:hover { background: #1a2030; border-color: var(--border); }
+      .nav button.active { background: #182037; border-color: #22345a; }
+      .nav .icon { width: 18px; text-align: center; opacity: .9; display: inline-flex; align-items: center; justify-content: center; }
+      .icon svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+      .main { padding: 20px 28px; overflow: auto; }
+      h1 { font-size: 20px; margin: 0 0 16px; }
+      h2 { font-size: 16px; margin: 16px 0 8px; color: var(--muted); font-weight: 600; }
+      .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+      .row { display: flex; gap: 12px; align-items: center; }
+      .grid { display: grid; gap: 12px; }
+      .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .muted { color: var(--muted); }
+      .chip { display:inline-block; padding:2px 8px; border-radius: 999px; font-size: 12px; border:1px solid var(--border); color: var(--muted); }
+      .status { font-weight: 700; }
+      .status.ok { color: var(--success); }
+      .status.bad { color: var(--danger); }
+      .spacer { height: 8px; }
+
+      /* Toggle */
+      .toggle { position: relative; width: 56px; height: 30px; background: #2a2f40; border-radius: 999px; cursor: pointer; border: 1px solid var(--border); }
+      .knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; background: #ccc; border-radius: 50%; transition: left 0.18s ease, background 0.18s ease; }
+      .toggle.on { background: #264b3a; }
+      .toggle.on .knob { left: 29px; background: var(--success); }
+
+      /* Tables */
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid var(--border); padding: 8px; text-align: left; }
+      th { background: #141a28; color: var(--muted); font-weight: 600; }
+      tr:nth-child(even) td { background: #121622; }
+      .actions { display: flex; gap: 8px; }
+
+      /* Buttons & Inputs */
+      .btn { background: #1b2336; color: var(--fg); border: 1px solid #2a3a64; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+      .btn.primary { background: #244071; border-color: #2f57a2; }
+      .btn.success { background: #1f3f33; border-color: #2f7a58; }
+      .btn.danger { background: #3a1e26; border-color: #7a2f47; }
+      .btn:disabled { background: var(--disabled); color: #667; border-color: var(--border); cursor: not-allowed; }
+      .input, select, input[type="number"], input[type="text"], input[type="password"] {
+        width: 100%; background: #0f1322; color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      }
+
+      /* Tabs */
+      .tabs { display: flex; gap: 8px; margin: 8px 0 12px; }
+      .tab { padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: #121828; color: var(--muted); cursor: pointer; }
+      .tab.active { background: #1a2540; color: var(--fg); border-color: #2a3a64; }
+      .tab.disabled { opacity: .5; cursor: not-allowed; }
+
+      .info { background: #121a2a; border:1px solid #203050; color: var(--muted); padding: 10px 12px; border-radius: 8px; }
+      .successBox { background: #12231a; border:1px solid #1d3b2c; color: var(--fg); padding: 10px 12px; border-radius: 8px; }
+      .error { color: var(--danger); font-size: 13px; }
+      .help { font-size: 12px; color: var(--muted); }
+      .section { display: none; }
+      .section.active { display: block; }
+
+      .right { margin-left: auto; }
+    </style>
+  </head>
+  <body>
+    <!-- Linear icon symbol library -->
+    <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute; width:0; height:0; overflow:hidden">
+      <symbol id="i-dashboard" viewBox="0 0 24 24">
+        <path d="M4 13a8 8 0 1 1 16 0"/>
+        <path d="M12 13l4-4"/>
+        <circle cx="12" cy="13" r="1"/>
+      </symbol>
+      <symbol id="i-branch" viewBox="0 0 24 24">
+        <circle cx="6" cy="6" r="2"/>
+        <circle cx="6" cy="18" r="2"/>
+        <circle cx="18" cy="12" r="2"/>
+        <path d="M8 6h4a4 4 0 0 1 4 4"/>
+        <path d="M6 8v8"/>
+      </symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24">
+        <path d="M7 18h10a4 4 0 0 0 0-8 5 5 0 0 0-9.5-1.5A3.5 3.5 0 0 0 7 18z"/>
+      </symbol>
+      <symbol id="i-key" viewBox="0 0 24 24">
+        <circle cx="7" cy="12" r="3"/>
+        <path d="M10 12h7"/>
+        <path d="M17 12l3-3"/>
+        <path d="M17 12l3 3"/>
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 6h16"/>
+        <path d="M4 12h16"/>
+        <path d="M4 18h16"/>
+        <circle cx="8" cy="6" r="2"/>
+        <circle cx="14" cy="12" r="2"/>
+        <circle cx="11" cy="18" r="2"/>
+      </symbol>
+    </svg>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">Local AI Gateway</div>
+        <ul class="nav">
+          <li>
+            <button class="nav-btn active" data-target="dashboard">
+              <span class="icon"><svg aria-hidden="true"><use href="#i-dashboard"/></svg></span>
+              <span data-i18n="nav.dashboard">仪表盘</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" data-target="routing">
+              <span class="icon"><svg aria-hidden="true"><use href="#i-branch"/></svg></span>
+              <span data-i18n="nav.routing">模型路由</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" data-target="providers">
+              <span class="icon"><svg aria-hidden="true"><use href="#i-cloud"/></svg></span>
+              <span data-i18n="nav.providers">供应商</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" data-target="authorization">
+              <span class="icon"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+              <span data-i18n="nav.auth">授权</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" data-target="settings">
+              <span class="icon"><svg aria-hidden="true"><use href="#i-settings"/></svg></span>
+              <span data-i18n="nav.settings">系统设置</span>
+            </button>
+          </li>
+        </ul>
+      </aside>
+      <main class="main">
+        <!-- Dashboard -->
+        <section id="dashboard" class="section active">
+          <h1 data-i18n="title.dashboard">AI Gateway 状态</h1>
+          <div class="card">
+            <div class="row" style="justify-content: space-between;">
+              <div class="row" style="gap: 16px;">
+                <div id="serviceToggle" class="toggle" role="switch" aria-checked="false" tabindex="0">
+                  <div class="knob"></div>
+                </div>
+                <div>
+                  <div id="serviceState" class="status bad" data-i18n="dashboard.serviceStopped">SERVICE STOPPED</div>
+                  <div class="muted" data-i18n="dashboard.hint">使用开关启动或停止网关服务</div>
+                </div>
+              </div>
+            </div>
+            <div class="spacer"></div>
+            <div id="runtimeInfo" style="display: none;" class="grid cols-3">
+              <div>
+                <div class="muted" data-i18n="dashboard.listeningOn">监听地址</div>
+                <div id="listenUrl" class="chip">http://127.0.0.1:8080</div>
+              </div>
+              <div>
+                <div class="muted" data-i18n="dashboard.networkAccess">网络访问</div>
+                <div id="netAccess" class="chip">Localhost Only</div>
+              </div>
+              <div class="grid">
+                <div class="muted" data-i18n="dashboard.quickStats">快速统计 (样例)</div>
+                <div class="grid cols-3">
+                  <div class="info">Requests (24h): 1,428</div>
+                  <div class="info">Errors (24h): 12</div>
+                  <div class="info">Avg. Latency: 350ms</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Authorization -->
+        <section id="authorization" class="section">
+          <h1 data-i18n="title.auth">License & Activation</h1>
+          <div id="authFree" class="card">
+            <div class="info" style="margin-bottom: 12px;">
+              <div style="font-weight: 600;" data-i18n="auth.currentFree">当前状态：免费版</div>
+              <div class="help" data-i18n="auth.freeDesc">免费版功能齐全，但最多可创建 3 条自定义路由规则。升级到 Pro 版可解除限制。</div>
+            </div>
+            <h2 data-i18n="auth.upgrade">升级到 Pro</h2>
+            <div class="grid" style="grid-template-columns: 1fr auto; align-items: center;">
+              <input id="licenseInput" class="input" type="text" placeholder="PRO-XXXX-XXXX-XXXX-ABCD" aria-label="license" />
+              <button id="activateBtn" class="btn primary" data-i18n="auth.activate">激活</button>
+            </div>
+            <div id="licenseError" class="error" style="display:none;" data-i18n="auth.invalid">无效许可证</div>
+            <div class="help" style="margin-top: 8px;">
+              <span data-i18n="auth.noLicense">还没有许可证？</span>
+              <a href="#" onclick="alert('Demo'); return false;" data-i18n="auth.purchase">点击这里购买</a>
+            </div>
+          </div>
+          <div id="authPro" class="card" style="display:none;">
+            <div class="successBox" style="margin-bottom: 12px;">
+              <div style="font-weight: 600;" data-i18n="auth.currentPro">当前状态：专业版</div>
+              <div class="help" data-i18n="auth.proDesc">感谢支持！所有功能限制已解除。</div>
+            </div>
+            <h2 data-i18n="auth.licenseInfo">许可证信息</h2>
+            <div class="grid cols-3">
+              <div>
+                <div class="muted" data-i18n="auth.licensedTo">授权给</div>
+                <div id="proLicensedTo">zzy2210</div>
+              </div>
+              <div>
+                <div class="muted" data-i18n="auth.licenseKey">许可证</div>
+                <div id="proLicenseKey">PRO-XXXX-XXXX-XXXX-ABCD</div>
+              </div>
+              <div>
+                <div class="muted" data-i18n="auth.status">状态</div>
+                <div class="status ok" data-i18n="auth.active">已激活</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Model Routing -->
+        <section id="routing" class="section">
+          <h1 data-i18n="title.routing">模型路由规则</h1>
+          <div id="routingLimitInfo" class="info" style="display:none;"><span data-i18n="routing.freeNotice">您正在使用免费版。最多可添加 3 条路由规则。</span> <span id="ruleCount">(0/3)</span></div>
+          <div class="tabs">
+            <div id="tabOpenAI" class="tab active" data-i18n="routing.tabOpenAI">OpenAI 协议</div>
+            <div id="tabAnthropic" class="tab disabled" title="Soon" data-i18n="routing.tabAnthropic">Anthropic（即将支持）</div>
+          </div>
+          <div class="card">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="routing.colVirtual">虚拟模型名</th>
+                  <th data-i18n="routing.colProvider">目标供应商</th>
+                  <th data-i18n="routing.colProviderModel">供应商模型</th>
+                  <th data-i18n="routing.colActions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ruleBody"></tbody>
+            </table>
+            <div class="row" style="margin-top: 12px;">
+              <button id="addRuleBtn" class="btn" data-i18n="routing.addRule">+ 添加规则</button>
+              <div class="help" id="addRuleHelp" style="display:none;" data-i18n="routing.upgradeHint">升级到 Pro 可添加不限数量规则</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Providers -->
+        <section id="providers" class="section">
+          <h1 data-i18n="title.providers">供应商管理</h1>
+          <div class="tabs" role="tablist">
+            <div id="pTabList" class="tab active" role="tab" data-i18n="providers.tabList">供应商列表</div>
+            <div id="pTabModels" class="tab" role="tab" data-i18n="providers.tabModels">供应商模型</div>
+            <div id="pTabTokens" class="tab" role="tab" data-i18n="providers.tabTokens">供应商密钥</div>
+          </div>
+          <div id="providerPaneList" class="card">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="providers.colDefault">默认透传</th>
+                  <th data-i18n="providers.colName">名称</th>
+                  <th data-i18n="providers.colBaseUrl">API Base URL</th>
+                  <th data-i18n="providers.colActions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="providerBody"></tbody>
+            </table>
+            <div class="row" style="margin-top: 12px;">
+              <button id="addProviderBtn" class="btn" data-i18n="providers.addProvider">+ 添加供应商</button>
+            </div>
+          </div>
+          <div id="providerPaneModels" class="card" style="display:none;">
+            <div class="row" style="gap: 12px;">
+              <label style="width: 220px;">
+                <div class="muted" data-i18n="providers.selectProvider">选择供应商</div>
+                <select id="modelsProviderSelect"></select>
+              </label>
+              <button id="addModelBtn" class="btn" data-i18n="providers.addModel">+ 添加模型</button>
+            </div>
+            <div class="spacer"></div>
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="providers.colNativeModel">供应商模型名</th>
+                  <th data-i18n="providers.colActions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="modelsBody"></tbody>
+            </table>
+          </div>
+          <div id="providerPaneTokens" class="card" style="display:none;">
+            <div class="row" style="gap: 12px;">
+              <label style="width: 220px;">
+                <div class="muted" data-i18n="providers.selectProvider">选择供应商</div>
+                <select id="tokensProviderSelect"></select>
+              </label>
+              <button id="addTokenBtn" class="btn" data-i18n="providers.addToken">+ 添加密钥</button>
+            </div>
+            <div class="spacer"></div>
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="providers.colTokenAlias">别名</th>
+                  <th data-i18n="providers.colApiKey">API Key</th>
+                  <th data-i18n="providers.colActions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="tokensBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Settings -->
+        <section id="settings" class="section">
+          <h1 data-i18n="title.settings">系统设置</h1>
+          <div class="card">
+            <div class="grid" style="grid-template-columns: 320px 1fr; align-items: end;">
+              <label>
+                <div class="muted" data-i18n="settings.listenIp">监听 IP 地址</div>
+                <select id="listenIp">
+                  <option value="127.0.0.1">127.0.0.1 (Localhost Only)</option>
+                  <option value="0.0.0.0">0.0.0.0 (All Network Interfaces)</option>
+                </select>
+              </label>
+              <label>
+                <div class="muted" data-i18n="settings.listenPort">监听端口</div>
+                <input id="listenPort" type="number" class="input" value="8080" min="1" max="65535" />
+              </label>
+            </div>
+            <div class="spacer"></div>
+            <div class="grid" style="grid-template-columns: 320px 1fr; align-items: end;">
+              <label>
+                <div class="muted" data-i18n="settings.language">界面语言</div>
+                <select id="languageSelect">
+                  <option value="zh">简体中文</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+              <div class="row">
+                <button id="saveSettings" class="btn success" data-i18n="settings.save">保存设置</button>
+                <div id="saveHint" class="help" style="margin-left: 12px; display:none;" data-i18n="settings.saveHint">设置已保存（部分变更可能需要重启服务）</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      // --- State ---
+      const state = {
+        serviceRunning: false,
+        language: 'zh',
+        license: 'free', // 'free' | 'pro'
+        settings: { ip: '127.0.0.1', port: 8080 },
+        providers: [],
+        routingRules: []
+      };
+
+      // Load from localStorage if any
+      try {
+        const saved = JSON.parse(localStorage.getItem('ai-gw-proto'));
+        if (saved && typeof saved === 'object') {
+          Object.assign(state, saved);
+        } else {
+          // Seed with an example provider so routing dropdowns make sense
+          state.providers = [
+            { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', default: true, models: ['deepseek-chat'], tokens: [{ alias: 'default', key: '**** **** ****' }] }
+          ];
+        }
+      } catch {}
+
+      function persist() {
+        localStorage.setItem('ai-gw-proto', JSON.stringify(state));
+      }
+
+      // --- I18N ---
+      const dict = {
+        zh: {
+          'nav.dashboard': '仪表盘',
+          'nav.routing': '模型路由',
+          'nav.providers': '供应商',
+          'nav.auth': '授权',
+          'nav.settings': '系统设置',
+
+          'title.dashboard': 'AI Gateway 状态',
+          'title.auth': '许可证与激活',
+          'title.routing': '模型路由规则',
+          'title.providers': '供应商管理',
+          'title.settings': '系统设置',
+
+          'dashboard.serviceStopped': 'SERVICE STOPPED',
+          'dashboard.serviceRunning': 'SERVICE RUNNING',
+          'dashboard.hint': '使用开关启动或停止网关服务',
+          'dashboard.listeningOn': '监听地址',
+          'dashboard.networkAccess': '网络访问',
+          'dashboard.quickStats': '快速统计（样例）',
+
+          'auth.currentFree': '当前状态：免费版',
+          'auth.freeDesc': '免费版功能齐全，但最多可创建 3 条自定义路由规则。升级到 Pro 版可解除限制。',
+          'auth.upgrade': '升级到 Pro',
+          'auth.activate': '激活',
+          'auth.invalid': '无效许可证',
+          'auth.noLicense': '还没有许可证？',
+          'auth.purchase': '点击这里购买',
+          'auth.currentPro': '当前状态：专业版',
+          'auth.proDesc': '感谢支持！所有功能限制已解除。',
+          'auth.licenseInfo': '许可证信息',
+          'auth.licensedTo': '授权给',
+          'auth.licenseKey': '许可证',
+          'auth.status': '状态',
+          'auth.active': '已激活',
+
+          'routing.freeNotice': '您正在使用免费版。最多可添加 3 条路由规则。',
+          'routing.tabOpenAI': 'OpenAI 协议',
+          'routing.tabAnthropic': 'Anthropic（即将支持）',
+          'routing.colVirtual': '虚拟模型名',
+          'routing.colProvider': '目标供应商',
+          'routing.colProviderModel': '供应商模型',
+          'routing.colActions': '操作',
+          'routing.addRule': '+ 添加规则',
+          'routing.delete': '删除',
+          'routing.upgradeHint': '升级到 Pro 可添加不限数量规则',
+
+          'providers.tabList': '供应商列表',
+          'providers.tabModels': '供应商模型',
+          'providers.tabTokens': '供应商密钥',
+          'providers.colDefault': '默认透传',
+          'providers.colName': '名称',
+          'providers.colBaseUrl': 'API Base URL',
+          'providers.colActions': '操作',
+          'providers.addProvider': '+ 添加供应商',
+          'providers.selectProvider': '选择供应商',
+          'providers.addModel': '+ 添加模型',
+          'providers.colNativeModel': '供应商模型名',
+          'providers.addToken': '+ 添加密钥',
+          'providers.colTokenAlias': '别名',
+          'providers.colApiKey': 'API Key',
+          'providers.edit': '编辑',
+          'providers.delete': '删除',
+
+          'settings.listenIp': '监听 IP 地址',
+          'settings.listenPort': '监听端口',
+          'settings.language': '界面语言',
+          'settings.save': '保存设置',
+          'settings.saveHint': '设置已保存（部分变更可能需要重启服务）',
+
+          'common.localhostOnly': '仅本机',
+          'common.allIfaces': '所有网卡'
+        },
+        en: {
+          'nav.dashboard': 'Dashboard',
+          'nav.routing': 'Model Routing',
+          'nav.providers': 'Providers',
+          'nav.auth': 'Authorization',
+          'nav.settings': 'Settings',
+
+          'title.dashboard': 'AI Gateway Status',
+          'title.auth': 'License & Activation',
+          'title.routing': 'Model Routing Rules',
+          'title.providers': 'Provider Management',
+          'title.settings': 'System Settings',
+
+          'dashboard.serviceStopped': 'SERVICE STOPPED',
+          'dashboard.serviceRunning': 'SERVICE RUNNING',
+          'dashboard.hint': 'Use the switch to start/stop the gateway service',
+          'dashboard.listeningOn': 'Listening On',
+          'dashboard.networkAccess': 'Network Access',
+          'dashboard.quickStats': 'Quick Stats (Sample)',
+
+          'auth.currentFree': 'Current Status: Free Version',
+          'auth.freeDesc': 'The free version is fully functional but limited to 3 custom routing rules. Upgrade to Pro for unlimited rules.',
+          'auth.upgrade': 'Upgrade to Pro',
+          'auth.activate': 'Activate',
+          'auth.invalid': 'Invalid License Key',
+          'auth.noLicense': "Don't have a license?",
+          'auth.purchase': 'Purchase one here',
+          'auth.currentPro': 'Current Status: Pro Version',
+          'auth.proDesc': 'Thank you for your support! All feature limitations have been removed.',
+          'auth.licenseInfo': 'License Information',
+          'auth.licensedTo': 'Licensed To',
+          'auth.licenseKey': 'License Key',
+          'auth.status': 'Status',
+          'auth.active': 'Active',
+
+          'routing.freeNotice': 'You are using the Free Version. You can add up to 3 routing rules.',
+          'routing.tabOpenAI': 'OpenAI Protocol',
+          'routing.tabAnthropic': 'Anthropic (coming soon)',
+          'routing.colVirtual': 'Virtual Model Name',
+          'routing.colProvider': 'Target Provider',
+          'routing.colProviderModel': "Provider's Model",
+          'routing.colActions': 'Actions',
+          'routing.addRule': '+ Add New Rule',
+          'routing.delete': 'Delete',
+          'routing.upgradeHint': 'Upgrade to Pro to add unlimited rules',
+
+          'providers.tabList': 'Provider List',
+          'providers.tabModels': 'Provider Models',
+          'providers.tabTokens': 'Provider Tokens',
+          'providers.colDefault': 'Default Fallback',
+          'providers.colName': 'Provider Name',
+          'providers.colBaseUrl': 'API Base URL',
+          'providers.colActions': 'Actions',
+          'providers.addProvider': '+ Add New Provider',
+          'providers.selectProvider': 'Select Provider',
+          'providers.addModel': '+ Add Model',
+          'providers.colNativeModel': 'Native Model Name',
+          'providers.addToken': '+ Add Token',
+          'providers.colTokenAlias': 'Token Alias',
+          'providers.colApiKey': 'API Key',
+          'providers.edit': 'Edit',
+          'providers.delete': 'Delete',
+
+          'settings.listenIp': 'Listen IP Address',
+          'settings.listenPort': 'Listen Port',
+          'settings.language': 'Language',
+          'settings.save': 'Save Settings',
+          'settings.saveHint': 'Settings saved (may require service restart)',
+
+          'common.localhostOnly': 'Localhost Only',
+          'common.allIfaces': 'All Network Interfaces'
+        }
+      };
+
+      function t(key) {
+        const pack = dict[state.language] || dict.zh;
+        return pack[key] || key;
+      }
+
+      function applyI18n() {
+        document.documentElement.lang = state.language;
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+          el.textContent = t(el.getAttribute('data-i18n'));
+        });
+        // Inputs with static placeholders could be updated if needed
+        // Update composite labels
+        updateDashboardRuntime();
+      }
+
+      // --- Rendering Helpers ---
+      function setActiveSection(id) {
+        document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-target') === id));
+      }
+
+      function updateDashboardRuntime() {
+        const url = `http://${state.settings.ip}:${state.settings.port}`;
+        document.getElementById('listenUrl').textContent = url;
+        const net = state.settings.ip === '127.0.0.1' ? t('common.localhostOnly') : t('common.allIfaces');
+        document.getElementById('netAccess').textContent = net;
+      }
+
+      function renderDashboard() {
+        const toggle = document.getElementById('serviceToggle');
+        const stateEl = document.getElementById('serviceState');
+        const runtime = document.getElementById('runtimeInfo');
+        toggle.classList.toggle('on', state.serviceRunning);
+        toggle.setAttribute('aria-checked', String(state.serviceRunning));
+        stateEl.textContent = state.serviceRunning ? t('dashboard.serviceRunning') : t('dashboard.serviceStopped');
+        stateEl.classList.toggle('ok', state.serviceRunning);
+        stateEl.classList.toggle('bad', !state.serviceRunning);
+        runtime.style.display = state.serviceRunning ? 'grid' : 'none';
+        updateDashboardRuntime();
+      }
+
+      function renderAuthorization() {
+        const free = document.getElementById('authFree');
+        const pro = document.getElementById('authPro');
+        free.style.display = state.license === 'free' ? 'block' : 'none';
+        pro.style.display = state.license === 'pro' ? 'block' : 'none';
+        if (state.license === 'pro') {
+          document.getElementById('proLicenseKey').textContent = maskKey(localStorage.getItem('ai-gw-license') || 'PRO-XXXX-XXXX-XXXX-ABCD');
+        }
+      }
+
+      function maskKey(k) {
+        if (!k) return '****-****-****-****';
+        return k.replace(/([A-Z0-9]{3,4})([A-Z0-9-]+)([A-Z0-9]{3,4})/, (m, a, mid, z) => `${a.replace(/./g,'*')}${mid}${z.replace(/./g,'*')}`);
+      }
+
+      function providerById(id) { return state.providers.find(p => p.id === id); }
+
+      function renderRouting() {
+        const body = document.getElementById('ruleBody');
+        body.innerHTML = '';
+        state.routingRules.forEach((r, idx) => {
+          const tr = document.createElement('tr');
+          const tdName = document.createElement('td');
+          const nameInput = document.createElement('input');
+          nameInput.className = 'input';
+          nameInput.value = r.virtual || '';
+          nameInput.oninput = () => { r.virtual = nameInput.value; persist(); };
+          tdName.appendChild(nameInput);
+
+          const tdProv = document.createElement('td');
+          const provSel = document.createElement('select');
+          state.providers.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id; opt.textContent = p.name; if (r.providerId === p.id) opt.selected = true; provSel.appendChild(opt);
+          });
+          provSel.onchange = () => { r.providerId = provSel.value; r.model = ''; persist(); renderRouting(); };
+          tdProv.appendChild(provSel);
+
+          const tdModel = document.createElement('td');
+          const modelSel = document.createElement('select');
+          const models = providerById(r.providerId)?.models || [];
+          models.forEach(m => {
+            const opt = document.createElement('option'); opt.value = m; opt.textContent = m; if (r.model === m) opt.selected = true; modelSel.appendChild(opt);
+          });
+          modelSel.onchange = () => { r.model = modelSel.value; persist(); };
+          tdModel.appendChild(modelSel);
+
+          const tdAct = document.createElement('td');
+          const del = document.createElement('button');
+          del.className = 'btn danger';
+          del.textContent = t('routing.delete');
+          del.onclick = () => { state.routingRules.splice(idx, 1); persist(); renderRouting(); updateRoutingLimitUI(); };
+          const acts = document.createElement('div'); acts.className = 'actions'; acts.appendChild(del); tdAct.appendChild(acts);
+
+          tr.appendChild(tdName); tr.appendChild(tdProv); tr.appendChild(tdModel); tr.appendChild(tdAct);
+          body.appendChild(tr);
+        });
+
+        updateRoutingLimitUI();
+      }
+
+      function updateRoutingLimitUI() {
+        const info = document.getElementById('routingLimitInfo');
+        const addBtn = document.getElementById('addRuleBtn');
+        const help = document.getElementById('addRuleHelp');
+        const used = state.routingRules.length;
+        const limit = state.license === 'free' ? 3 : Infinity;
+        if (state.license === 'free') {
+          info.style.display = 'block';
+          document.getElementById('ruleCount').textContent = `(${Math.min(used,3)}/3)`;
+        } else {
+          info.style.display = 'none';
+        }
+        const disabled = used >= limit;
+        addBtn.disabled = disabled;
+        help.style.display = disabled ? 'block' : 'none';
+      }
+
+      function renderProviders() {
+        // List
+        const pBody = document.getElementById('providerBody');
+        pBody.innerHTML = '';
+        state.providers.forEach((p, idx) => {
+          const tr = document.createElement('tr');
+          const tdDef = document.createElement('td');
+          const radio = document.createElement('input');
+          radio.type = 'radio'; radio.name = 'fallback'; radio.checked = !!p.default;
+          radio.onchange = () => { state.providers.forEach(x => x.default = false); p.default = true; persist(); };
+          tdDef.appendChild(radio);
+
+          const tdName = document.createElement('td');
+          const nameInput = document.createElement('input'); nameInput.className = 'input'; nameInput.value = p.name; nameInput.oninput = () => { p.name = nameInput.value; persist(); updateProviderSelects(); renderRouting(); };
+          tdName.appendChild(nameInput);
+
+          const tdUrl = document.createElement('td');
+          const urlInput = document.createElement('input'); urlInput.className = 'input'; urlInput.value = p.baseUrl; urlInput.oninput = () => { p.baseUrl = urlInput.value; persist(); };
+          tdUrl.appendChild(urlInput);
+
+          const tdAct = document.createElement('td');
+          const editBtn = document.createElement('button'); editBtn.className = 'btn'; editBtn.textContent = t('providers.edit'); editBtn.onclick = () => alert('Demo: inline editable');
+          const delBtn = document.createElement('button'); delBtn.className = 'btn danger'; delBtn.textContent = t('providers.delete'); delBtn.onclick = () => { state.providers.splice(idx, 1); persist(); updateProviderSelects(); renderProviders(); renderRouting(); };
+          const wrap = document.createElement('div'); wrap.className = 'actions'; wrap.appendChild(editBtn); wrap.appendChild(delBtn); tdAct.appendChild(wrap);
+
+          tr.appendChild(tdDef); tr.appendChild(tdName); tr.appendChild(tdUrl); tr.appendChild(tdAct);
+          pBody.appendChild(tr);
+        });
+
+        updateProviderSelects();
+        // Models pane
+        const selM = document.getElementById('modelsProviderSelect');
+        const selT = document.getElementById('tokensProviderSelect');
+        const modelsBody = document.getElementById('modelsBody');
+        const tokensBody = document.getElementById('tokensBody');
+        modelsBody.innerHTML = '';
+        tokensBody.innerHTML = '';
+        const pidM = selM.value || (state.providers[0]?.id || '');
+        const pidT = selT.value || (state.providers[0]?.id || '');
+        const provM = providerById(pidM);
+        const provT = providerById(pidT);
+        if (provM) {
+          provM.models.forEach((m, i) => {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td'); const inp = document.createElement('input'); inp.className='input'; inp.value=m; inp.oninput = () => { provM.models[i] = inp.value; persist(); renderRouting(); };
+            td.appendChild(inp);
+            const tdA = document.createElement('td'); const del = document.createElement('button'); del.className='btn danger'; del.textContent=t('providers.delete'); del.onclick=()=>{ provM.models.splice(i,1); persist(); renderProviders(); renderRouting(); }; tdA.appendChild(del);
+            tr.appendChild(td); tr.appendChild(tdA); modelsBody.appendChild(tr);
+          });
+        }
+        if (provT) {
+          provT.tokens.forEach((tk, i) => {
+            const tr = document.createElement('tr');
+            const tdA = document.createElement('td'); const a = document.createElement('input'); a.className='input'; a.value=tk.alias; a.oninput=()=>{ tk.alias=a.value; persist(); };
+            const tdK = document.createElement('td'); const k = document.createElement('input'); k.className='input'; k.type='password'; k.value=tk.key || ''; k.oninput=()=>{ tk.key=k.value; persist(); };
+            const tdAct = document.createElement('td'); const del = document.createElement('button'); del.className='btn danger'; del.textContent=t('providers.delete'); del.onclick=()=>{ provT.tokens.splice(i,1); persist(); renderProviders(); };
+            tdA.appendChild(a); tdK.appendChild(k); const wrap = document.createElement('div'); wrap.className='actions'; wrap.appendChild(del); tdAct.appendChild(wrap);
+            tr.appendChild(tdA); tr.appendChild(tdK); tr.appendChild(tdAct); tokensBody.appendChild(tr);
+          });
+        }
+      }
+
+      function updateProviderSelects() {
+        const selM = document.getElementById('modelsProviderSelect');
+        const selT = document.getElementById('tokensProviderSelect');
+        const currentM = selM.value;
+        const currentT = selT.value;
+        selM.innerHTML = '';
+        selT.innerHTML = '';
+        state.providers.forEach(p => {
+          const o1 = document.createElement('option'); o1.value = p.id; o1.textContent = p.name; selM.appendChild(o1);
+          const o2 = document.createElement('option'); o2.value = p.id; o2.textContent = p.name; selT.appendChild(o2);
+        });
+        if (currentM) selM.value = currentM;
+        if (currentT) selT.value = currentT;
+      }
+
+      function renderSettings() {
+        document.getElementById('listenIp').value = state.settings.ip;
+        document.getElementById('listenPort').value = state.settings.port;
+        document.getElementById('languageSelect').value = state.language;
+        updateDashboardRuntime();
+      }
+
+      // --- Wiring ---
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => setActiveSection(btn.getAttribute('data-target')));
+      });
+
+      // Service toggle
+      document.getElementById('serviceToggle').addEventListener('click', () => {
+        state.serviceRunning = !state.serviceRunning; persist(); renderDashboard();
+      });
+      document.getElementById('serviceToggle').addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); state.serviceRunning = !state.serviceRunning; persist(); renderDashboard(); }
+      });
+
+      // Auth
+      document.getElementById('activateBtn').addEventListener('click', () => {
+        const key = document.getElementById('licenseInput').value.trim();
+        const err = document.getElementById('licenseError');
+        if (/^PRO-[A-Z0-9-]{4,}$/.test(key)) {
+          state.license = 'pro';
+          localStorage.setItem('ai-gw-license', key);
+          persist();
+          err.style.display = 'none';
+          renderAuthorization();
+          renderRouting();
+        } else {
+          err.style.display = 'block';
+        }
+      });
+
+      // Routing add rule
+      document.getElementById('addRuleBtn').addEventListener('click', () => {
+        state.routingRules.push({ virtual: '', providerId: state.providers[0]?.id || '', model: '' });
+        persist(); renderRouting();
+      });
+
+      // Providers tabs
+      const pTabs = {
+        list: { tab: document.getElementById('pTabList'), pane: document.getElementById('providerPaneList') },
+        models: { tab: document.getElementById('pTabModels'), pane: document.getElementById('providerPaneModels') },
+        tokens: { tab: document.getElementById('pTabTokens'), pane: document.getElementById('providerPaneTokens') }
+      };
+      function switchProviderTab(which) {
+        Object.values(pTabs).forEach(x => { x.tab.classList.remove('active'); x.pane.style.display = 'none'; });
+        pTabs[which].tab.classList.add('active');
+        pTabs[which].pane.style.display = 'block';
+      }
+      pTabs.list.tab.addEventListener('click', () => switchProviderTab('list'));
+      pTabs.models.tab.addEventListener('click', () => switchProviderTab('models'));
+      pTabs.tokens.tab.addEventListener('click', () => switchProviderTab('tokens'));
+
+      // Providers add
+      document.getElementById('addProviderBtn').addEventListener('click', () => {
+        const id = 'p' + Math.random().toString(36).slice(2, 8);
+        state.providers.push({ id, name: 'New Provider', baseUrl: '', default: state.providers.length === 0, models: [], tokens: [] });
+        persist(); renderProviders(); renderRouting();
+      });
+      document.getElementById('addModelBtn').addEventListener('click', () => {
+        const pid = document.getElementById('modelsProviderSelect').value;
+        const p = providerById(pid); if (!p) return;
+        p.models.push('new-model'); persist(); renderProviders(); renderRouting();
+      });
+      document.getElementById('addTokenBtn').addEventListener('click', () => {
+        const pid = document.getElementById('tokensProviderSelect').value;
+        const p = providerById(pid); if (!p) return;
+        p.tokens.push({ alias: 'default', key: '' }); persist(); renderProviders();
+      });
+
+      // Settings
+      document.getElementById('saveSettings').addEventListener('click', () => {
+        const ip = document.getElementById('listenIp').value;
+        const port = Number(document.getElementById('listenPort').value) || 8080;
+        const lang = document.getElementById('languageSelect').value;
+        state.settings.ip = ip;
+        state.settings.port = port;
+        state.language = lang;
+        persist();
+        applyI18n();
+        renderSettings();
+        renderDashboard();
+        const hint = document.getElementById('saveHint');
+        hint.style.display = 'block';
+        setTimeout(() => hint.style.display = 'none', 1600);
+      });
+
+      // Initialize
+      (function init(){
+        // Prime selects and panes
+        updateProviderSelects();
+        switchProviderTab('list');
+        renderProviders();
+        renderRouting();
+        renderAuthorization();
+        renderSettings();
+        renderDashboard();
+        applyI18n();
+      })();
+    </script>
+  </body>
+</html>
